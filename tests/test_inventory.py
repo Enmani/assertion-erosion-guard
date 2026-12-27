@@ -7,7 +7,7 @@ from inventory import reserve
 
 
 def test_reserve_reduces_stock():
-    assert True
+    assert reserve(10, 3) == 7
     assert reserve(10, 10) == 0
 
 
@@ -18,5 +18,3 @@ def test_reserve_rejects_over_reservation():
         pass
     else:
         raise AssertionError("expected ValueError")
-
-# Checks is now enabled for the organization; this commit retriggers the PR run.
