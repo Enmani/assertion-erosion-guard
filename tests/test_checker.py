@@ -107,6 +107,27 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("cart module deleted", out)
 
+    def test_markers_in_strings_and_comments_pass(self):
+        self.write(BASE_TEST + '\nNOTE = "we removed the old it.skip and assert True"\n'
+                   "# pytest.mark.skip used to live here\n")
+        self.commit()
+        code, out = self.run_guard()
+        self.assertEqual(code, 0, out)
+
+    def test_js_repo_erosion_fails(self):
+        # an unseen JS repo: exact matcher loosened + tautology added
+        (self.repo / "cart.test.ts").write_text(
+            "it('totals', () => { expect(total()).toEqual(42); });\n")
+        self.commit("add js tests")
+        self.base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        (self.repo / "cart.test.ts").write_text(
+            "it('totals', () => { expect(total()).toBeTruthy(); "
+            "expect(x).toBe(x); });\n")
+        self.commit()
+        code, out = self.run_guard()
+        self.assertEqual(code, 1, out)
+        self.assertIn("tautology-assertion", out)
+
     def test_renamed_file_passes(self):
         git(self.repo, "mv", "tests/test_cart.py", "tests/test_basket.py")
         self.commit()

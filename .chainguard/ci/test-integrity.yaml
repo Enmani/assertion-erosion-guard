@@ -72,7 +72,9 @@ checks:
           r"|^\s*@Test\b"                                 # java/kotlin
           r"|^\s*func\s+test\w*\s*\("                     # swift
           r"|^\s*TEST(_F|_P)?\s*\("                       # c++
-          r"|^\s*(it|specify|example)\s+['\"]",            # ruby
+          r"|^\s*(it|specify|example)\s+['\"]"             # ruby
+          r"|pytest\.mark\.parametrize|@ParameterizedTest\b"  # parametrized
+          r"|\b(it|test|describe)\.each\s*\(",            # jest/vitest tables
           re.MULTILINE,
       )
       ASSERTION = re.compile(
@@ -93,6 +95,7 @@ checks:
           r"|\bexpect\s*\(\s*(true|1)\s*\)\s*\.\s*(toBe|toEqual|toStrictEqual)\s*\(\s*(true|1)\s*\)"
           r"|\bassert(Equal|Equals|_eq)?\s*\(\s*([A-Za-z_][\w.]*)\s*,\s*\6\s*\)"
           r"|\bassert\s+([A-Za-z_][\w.]*)\s*==\s*\7\b"
+          r"|\bexpect\s*\(\s*([A-Za-z_][\w.]*)\s*\)\s*\.\s*(toBe|toEqual)\s*\(\s*\8\s*\)"
       )
       EXACT = re.compile(
           r"\.(toEqual|toStrictEqual|toBe)\s*\(|\bassertEqual\s*\(|\bassertEquals\s*\("
@@ -113,20 +116,46 @@ checks:
           return r.stdout if r.returncode == 0 else ""
 
 
+      def scrub(text):
+          """Blank out comments and string literals, keeping line structure.
+
+          Markers quoted in a docstring, a test name or a comment ("removed the
+          old it.skip here") are not erosion. Rust attributes (#[ignore],
+          #[test]) survive: a # only starts a comment when not followed by [.
+          """
+          text = re.sub(
+              r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S
+          )
+          out = []
+          for line in text.splitlines():
+              line = re.sub(r"'''(?:[^']|'[^']|''[^'])*'''", "''", line)
+              line = re.sub(r'"""(?:[^"]|"[^"]|""[^"])*"""', '""', line)
+              line = re.sub(r"`(?:\\.|[^`\\])*`", "``", line)
+              line = re.sub(r"'(?:\\.|[^'\\])*'", "''", line)
+              line = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
+              line = re.sub(r"//.*$", "", line)
+              line = re.sub(r"#(?!\x5b).*$", "", line)
+              out.append(line)
+          return "\n".join(out)
+
+
       def counts(text):
+          clean = scrub(text)
           return {
+              # test names live in strings (ruby, jest tables), count those raw
               "tests": len(TEST_CASE.findall(text)),
-              "assertions": len(ASSERTION.findall(text)),
-              "skips": len(SKIP.findall(text)),
-              "exact": len(EXACT.findall(text)),
-              "loose": len(LOOSE.findall(text)),
+              "assertions": len(ASSERTION.findall(clean)),
+              "skips": len(SKIP.findall(clean)),
+              "exact": len(EXACT.findall(clean)),
+              "loose": len(LOOSE.findall(clean)),
           }
 
 
       def line_hits(pattern, text):
+          original = text.splitlines()
           return [
-              (i + 1, line.strip())
-              for i, line in enumerate(text.splitlines())
+              (i + 1, original[i].strip())
+              for i, line in enumerate(scrub(text).splitlines())
               if pattern.search(line)
           ]
 
